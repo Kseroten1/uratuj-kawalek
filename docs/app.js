@@ -116,7 +116,7 @@ function nowa() {
 function start(rok) {
   if (stan.instrukcja) return runda(rok);
   ekran(el('main', { class: 'menu' }, el('section', { class: 'pomoc' }, el('h2', {}, 'Jak grać?'),
-    el('p', {}, 'Kawałki odsłaniają się po kolei. Kliknij, żeby przejść do następnego.'),
+    el('p', {}, 'Kawałki odsłaniają się po kolei. Kliknij okładkę, żeby zatrzymać, albo tło, żeby przejść dalej.'),
     el('p', {}, 'Przytrzymaj, żeby odsłonić resztę po cichu.'),
     el('p', {}, 'Potem klikaj okładki i słuchaj, ile chcesz. ', el('b', {}, 'Ratuj'), ' zostawia jeden kawałek z roku. Spacja to pauza.'),
     btn('Gramy', () => { stan.instrukcja = true; zapisz(); runda(rok); }, 'btn glowny maly'))));
@@ -128,7 +128,7 @@ function runda(rok) {
   const lista = PIOSENKI[rok], i = LATA.indexOf(rok); let odsl = 0, wybrano = false, trzyma = null, bylPrzytrzymany = false;
   const siatka = el('div', { class: 'siatka' }), licz = el('span');
   const karty = lista.map(p => {
-    const k = karta(p, { klik: () => { if (odsl < lista.length || !gotowe) dalej(); else przelacz(p.id); }, ratuj: () => wybierz(p, k) });
+    const k = karta(p, { klik: () => { if (gotowe || String(grana) === String(p.id)) przelacz(p.id); else graj(p.id, () => { if (ja === licznik) dalej(); }); }, ratuj: () => wybierz(p, k) });
     k.classList.remove('jest'); k.querySelector('.ratuj').disabled = true; siatka.append(k); return k;
   });
   let gotowe = false;
