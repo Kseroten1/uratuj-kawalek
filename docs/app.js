@@ -53,7 +53,31 @@ function adres(id) {
   swieze[id] = { kiedy: Date.now(), adres: obietnica }; obietnica.catch(() => delete swieze[id]);
   return obietnica;
 }
-const wczytajWczesniej = id => adres(id).then(u => { const a = new Audio(); a.preload = 'auto'; a.src = u; }, () => {});
+
+// Fragmenty z wyprzedzeniem trzymamy w pamięci: gotowy startuje od razu, a połączenie jest już zamknięte.
+const pamiec = new Map(), wToku = new Map(); let plan = [];
+const LIMIT = 16, NARAZ = 2;
+function wPamieci(id) { const u = pamiec.get(id); if (u) { pamiec.delete(id); pamiec.set(id, u); } return u; }
+function zaplanuj(ids) { // lista w kolejności ważności; reszta trwających pobrań jest przerywana
+  plan = ids.filter(Boolean);
+  for (const [id, k] of wToku) if (!plan.includes(id)) { k.abort(); wToku.delete(id); }
+  pobieraj();
+}
+function pobieraj() {
+  // najpierw piosenka, która ma grać teraz; dopiero potem następne
+  if (grana && !pamiec.has(grana) && !audio.paused && audio.readyState < 3) return;
+  for (const id of plan) {
+    if (wToku.size >= NARAZ) return;
+    if (pamiec.has(id) || wToku.has(id)) continue;
+    const k = new AbortController(); wToku.set(id, k);
+    adres(id).then(u => fetch(u, { signal: k.signal })).then(o => { if (!o.ok) throw 0; return o.blob(); }).then(b => {
+      pamiec.set(id, URL.createObjectURL(b));
+      for (const [stary, u] of pamiec) { if (pamiec.size <= LIMIT) break; if (stary !== grana && !plan.includes(stary)) { URL.revokeObjectURL(u); pamiec.delete(stary); } }
+    }).catch(() => { if (!k.signal.aborted) plan = plan.filter(x => x !== id); }).finally(() => { if (wToku.get(id) === k) wToku.delete(id); pobieraj(); });
+  }
+}
+const okladkaUrl = p => p.c.replace('500x500bb', '300x300bb');
+const okladkiWczesniej = lista => lista.forEach(p => { new Image().src = okladkaUrl(p); });
 function nieGra() {
   if (!grana) return; info('Nie udało się wczytać: ' + PO_ID[grana].t);
   const f = poFragmencie; poFragmencie = null; if (f) setTimeout(f, 1200);
@@ -61,7 +85,7 @@ function nieGra() {
 let proba = 0;
 async function graj(id, fragment = null) {
   const ja = ++proba; audio.pause(); poFragmencie = null; grana = id; odswiez();
-  let u; try { u = await adres(id); } catch { if (ja === proba) { poFragmencie = fragment; nieGra(); } return; }
+  let u = wPamieci(id); if (!u) try { u = await adres(id); } catch { if (ja === proba) { poFragmencie = fragment; nieGra(); } return; }
   if (ja !== proba) return;
   audio.src = u; poFragmencie = fragment;
   audio.play().catch(e => { if (e.name === 'NotAllowedError') info('Kliknij okładkę, żeby włączyć dźwięk'); });
@@ -70,6 +94,7 @@ async function graj(id, fragment = null) {
 function stop() { proba++; poFragmencie = null; audio.pause(); grana = null; odswiez(); }
 function przelacz(id) { if (String(grana) === String(id)) { audio.paused ? audio.play().catch(() => {}) : audio.pause(); } else graj(id); }
 ['play', 'pause', 'ended'].forEach(z => audio.addEventListener(z, odswiez));
+['canplay', 'playing', 'error', 'pause'].forEach(z => audio.addEventListener(z, () => pobieraj()));
 audio.addEventListener('timeupdate', () => {
   const max = poFragmencie ? FRAGMENT : audio.duration || 30;
   const p = document.querySelector('.gra-teraz .pasek'); if (p) p.style.width = Math.min(100, audio.currentTime / max * 100) + '%';
@@ -81,14 +106,24 @@ function glos() { audio.volume = stan.glos / 100; audio.muted = wycisz; suw.valu
 suw.addEventListener('input', () => { stan.glos = +suw.value; wycisz = false; glos(); zapisz(); });
 bw.addEventListener('click', () => { wycisz = !wycisz; glos(); }); glos();
 
+// Po wyborze zwycięzca gra od razu, a klik lub strzałka pomija czekanie.
+function zagrajWybrana(id) {
+  poFragmencie = null;
+  if (String(grana) === String(id) && audio.src) { if (audio.paused) audio.play().catch(() => {}); } else graj(id);
+}
+function poWyborze(plansza, ms, dalej) {
+  const ja = licznik, idz = () => { if (ja === licznik) { clearTimeout(t); dalej(); } }, t = setTimeout(idz, ms);
+  setTimeout(() => { if (ja !== licznik) return; plansza.addEventListener('click', e => { if (!e.target.closest('.pill')) { e.stopPropagation(); idz(); } }, true); klawisz = e => { if (e.key === 'ArrowRight') idz(); }; }, 150);
+}
+
 /* ---------- wspólne ---------- */
 let klawisz = null, licznik = 0; // licznik unieważnia stare timery po zmianie ekranu
-function ekran(...x) { licznik++; stop(); klawisz = null; app.replaceChildren(...x); scrollTo(0, 0); }
+function ekran(...x) { licznik++; stop(); document.body.classList.toggle('w-grze', !!x[0].classList.contains('gra')); klawisz = null; app.replaceChildren(...x); scrollTo(0, 0); }
 function karta(p, { ratuj, klik, etykieta = 'Ratuj', rok } = {}) {
   const o = btn('', e => { e.stopPropagation(); klik ? klik() : przelacz(p.id); }, 'okl', { 'aria-label': `Odtwórz: ${p.t} – ${p.a}` });
   const svgNS = 'http://www.w3.org/2000/svg', s = document.createElementNS(svgNS, 'svg'), d = document.createElementNS(svgNS, 'path');
   s.setAttribute('viewBox', '0 0 24 24'); d.setAttribute('d', IK.play); s.append(d);
-  o.append(el('img', { src: p.c, alt: '', loading: 'eager' }), el('span', { class: 'ik' }, s), el('span', { class: 'pasek' }));
+  o.append(el('img', { src: okladkaUrl(p), alt: '', loading: 'eager' }), el('span', { class: 'ik' }, s), el('span', { class: 'pasek' }));
   return el('article', { class: 'karta jest', 'data-id': p.id }, o, el('div', { class: 'opis' },
     el('div', { class: 'tyt', title: p.t }, p.t), el('div', { class: 'wyk', title: p.a }, p.a + (rok ? ` · ${rok}` : '')),
     ratuj && btn(etykieta, e => { e.stopPropagation(); ratuj(); }, 'ratuj', { 'aria-label': `${etykieta}: ${p.t} – ${p.a}` })));
@@ -104,14 +139,14 @@ function menu() {
     el('p', {}, `Polska muzyka od ${LATA[0]} do ${LATA.at(-1)}. Dziesięć piosenek na rok, zostaje tylko jedna.`),
     stan.zaczete && !pelne ? btn(`Graj dalej: ${stan.rok}`, () => start(stan.rok), 'btn glowny') : null,
     btn('Nowa gra', nowa, stan.zaczete && !pelne ? 'btn' : 'btn glowny'),
-    btn('Pojedynek', pojedynekStart, 'btn', { disabled: n < 2, title: n < 2 ? 'Najpierw uratuj co najmniej dwa kawałki' : null }),
+    btn(stan.turniej ? `Dokończ pojedynek (starcie ${stan.turniej.nr})` : 'Pojedynek', pojedynekStart, 'btn', { disabled: n < 2, title: n < 2 ? 'Najpierw uratuj co najmniej dwa kawałki' : null }),
     btn('Skocz do roku', wyborRoku),
     btn(`Twoje typy (${n}/${LATA.length})`, typy, 'btn', { disabled: !n }),
     el('div', { class: 'stopka' }, 'Fragmenty i okładki pochodzą z Apple Music i Deezera. Pomysł na grę: ', el('a', { href: 'https://saveonegame.com/music', target: '_blank', rel: 'noopener' }, 'saveonegame.com'), '.')));
 }
 function nowa() {
   if (ileTypow() && !confirm('Zacząć od nowa? Twoje dotychczasowe typy znikną.')) return;
-  stan.typy = {}; stan.rok = LATA[0]; stan.zaczete = true; zapisz(); start(stan.rok);
+  stan.typy = {}; delete stan.turniej; stan.rok = LATA[0]; stan.zaczete = true; zapisz(); start(stan.rok);
 }
 function start(rok) {
   if (stan.instrukcja) return runda(rok);
@@ -128,7 +163,7 @@ function runda(rok) {
   const lista = PIOSENKI[rok], i = LATA.indexOf(rok); let odsl = 0, wybrano = false, trzyma = null, bylPrzytrzymany = false;
   const siatka = el('div', { class: 'siatka' }), licz = el('span');
   const karty = lista.map(p => {
-    const k = karta(p, { klik: () => { if (gotowe || String(grana) === String(p.id)) przelacz(p.id); else graj(p.id, () => { if (ja === licznik) dalej(); }); }, ratuj: () => wybierz(p, k) });
+    const k = karta(p, { klik: () => { if (wybrano) return; if (gotowe || String(grana) === String(p.id)) przelacz(p.id); else graj(p.id, () => { if (ja === licznik) dalej(); }); }, ratuj: () => wybierz(p, k) });
     k.classList.remove('jest'); k.querySelector('.ratuj').disabled = true; siatka.append(k); return k;
   });
   let gotowe = false;
@@ -140,19 +175,22 @@ function runda(rok) {
   function pokaz(cicho) {
     const k = karty[odsl], p = lista[odsl]; k.classList.add('jest'); odsl++;
     licz.textContent = `${odsl} z ${lista.length}`;
-    if (lista[odsl] && !cicho) wczytajWczesniej(lista[odsl].id);
-    if (!cicho) { k.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); graj(p.id, () => { if (ja === licznik) dalej(); }); }
+    k.querySelector('.ratuj').disabled = false;
+    if (!cicho) { k.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); graj(p.id, () => { if (ja === licznik) dalej(); }); przygotuj(); }
   }
+  const nastepne = PIOSENKI[LATA[i + 1]] || [];
+  function przygotuj() { zaplanuj([...(gotowe ? lista : lista.slice(odsl, odsl + 3)), ...(odsl >= lista.length - 3 || gotowe ? nastepne.slice(0, 2) : [])].map(p => p.id)); if (odsl === 3 || gotowe) okladkiWczesniej(nastepne); }
   function dalej() { if (gotowe || wybrano) return; if (odsl < lista.length) pokaz(false); else koniec(); }
-  function koniec() { gotowe = true; stop(); licz.textContent = 'Który ratujesz?'; karty.forEach(k => k.querySelector('.ratuj').disabled = false); }
+  function koniec() { gotowe = true; stop(); licz.textContent = 'Który ratujesz?'; przygotuj(); }
   function wszystkie() { poFragmencie = null; while (odsl < lista.length) pokaz(true); koniec(); }
   function wybierz(p, k) {
-    if (wybrano) return; wybrano = true; stan.typy[rok] = p.id; const nast = LATA[i + 1]; if (nast) stan.rok = nast; zapisz();
+    if (wybrano) return; wybrano = true; stan.typy[rok] = p.id; delete stan.turniej; const nast = LATA[i + 1]; if (nast) stan.rok = nast; zapisz();
     k.classList.add('wybrana'); siatka.classList.add('koniec-roku'); karty.forEach(x => x.querySelector('.ratuj').disabled = true); k.querySelector('.ratuj').textContent = 'Uratowany';
-    if (String(grana) !== String(p.id)) graj(p.id);
-    setTimeout(() => { if (ja === licznik) nast ? runda(nast) : final(); }, stan.szybki ? 700 : 1900);
+    zagrajWybrana(p.id); licz.textContent = 'Kliknij, żeby iść dalej';
+    zaplanuj(nastepne.slice(0, 3).map(x => x.id)); okladkiWczesniej(nastepne);
+    poWyborze(plansza, stan.szybki ? 1000 : 2500, () => nast ? runda(nast) : final());
   }
-  plansza.addEventListener('pointerdown', e => { bylPrzytrzymany = false; if (gotowe || e.target.closest('.pill')) return; trzyma = setTimeout(() => { bylPrzytrzymany = true; if (ja === licznik) wszystkie(); }, 550); });
+  plansza.addEventListener('pointerdown', e => { bylPrzytrzymany = false; if (gotowe || wybrano || e.target.closest('.pill')) return; trzyma = setTimeout(() => { bylPrzytrzymany = true; if (ja === licznik) wszystkie(); }, 550); });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach(z => plansza.addEventListener(z, () => clearTimeout(trzyma)));
   plansza.addEventListener('click', e => { if (bylPrzytrzymany) { e.stopPropagation(); e.preventDefault(); bylPrzytrzymany = false; } }, true);
   plansza.addEventListener('contextmenu', e => { if (bylPrzytrzymany) e.preventDefault(); });
@@ -193,22 +231,33 @@ function final() {
 
 /* ---------- pojedynek ---------- */
 function pojedynekStart() {
-  let pula = Object.values(stan.typy).map(id => PO_ID[id]);
-  for (let i = pula.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pula[i], pula[j]] = [pula[j], pula[i]]; }
-  const razem = pula.length - 1; let nr = 0, nast = [];
-  (function para() {
-    if (pula.length === 1) { nast.push(pula.pop()); }
-    if (!pula.length) { if (nast.length === 1) return mistrz(nast[0]); pula = nast; nast = []; return para(); }
-    const a = pula.shift(), b = pula.shift(); nr++; let klik = false;
-    const wez = (p, k) => { if (klik) return; klik = true; nast.push(p); k().classList.add('wybrana'); box.classList.add('koniec-roku'); const ja = licznik; setTimeout(() => { if (ja === licznik) para(); }, 550); };
-    const ka = karta(a, { ratuj: () => wez(a, () => ka), rok: a.rok }), kb = karta(b, { ratuj: () => wez(b, () => kb), rok: b.rok });
-    const box = el('div', { class: 'duel' }, ka, el('div', { class: 'vs' }, 'VS'), kb);
-    ekran(el('main', { class: 'gra' }, gora('Pojedynek'), box, el('footer', { class: 'dol' }, el('b', { style: 'font-weight:400' }, `Starcie ${nr} z ${razem}`))));
-    graj(a.id);
-    klawisz = e => { if (e.key === 'ArrowLeft') graj(a.id); if (e.key === 'ArrowRight') graj(b.id); };
-  })();
+  const z = stan.turniej;
+  if (!z || ![...z.pula, ...z.nast].every(id => PO_ID[id])) {
+    const pula = Object.values(stan.typy);
+    for (let i = pula.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pula[i], pula[j]] = [pula[j], pula[i]]; }
+    stan.turniej = { pula, nast: [], nr: 1, razem: pula.length - 1 }; zapisz();
+  }
+  para();
+}
+function para() {
+  const T = stan.turniej;
+  if (T.pula.length === 1) T.nast.push(T.pula.pop());
+  if (!T.pula.length) { if (T.nast.length === 1) return mistrz(PO_ID[T.nast[0]]); T.pula = T.nast; T.nast = []; return para(); }
+  const [a, b] = T.pula.slice(0, 2).map(id => PO_ID[id]); let klik = false;
+  const wez = (p, k) => {
+    if (klik) return; klik = true;
+    T.pula.splice(0, 2); T.nast.push(p.id); T.nr++; zapisz();
+    k().classList.add('wybrana'); box.classList.add('koniec-roku'); zagrajWybrana(p.id); poWyborze(plansza, 1500, para);
+  };
+  const ka = karta(a, { ratuj: () => wez(a, () => ka), rok: a.rok }), kb = karta(b, { ratuj: () => wez(b, () => kb), rok: b.rok });
+  const box = el('div', { class: 'duel' }, ka, el('div', { class: 'vs' }, 'VS'), kb);
+  const plansza = el('main', { class: 'gra' }, gora('Pojedynek'), box, el('footer', { class: 'dol' }, el('b', { style: 'font-weight:400' }, `Starcie ${T.nr} z ${T.razem}`)));
+  ekran(plansza); graj(a.id);
+  const dalsze = [...T.pula.slice(2), ...T.nast].slice(0, 4); zaplanuj([b.id, ...dalsze]); okladkiWczesniej(dalsze.map(id => PO_ID[id]));
+  klawisz = e => { if (e.key === 'ArrowLeft') graj(a.id); if (e.key === 'ArrowRight') graj(b.id); };
 }
 function mistrz(p) {
+  delete stan.turniej; zapisz();
   const k = karta(p, { rok: p.rok }); k.classList.add('mistrz', 'wybrana');
   ekran(el('main', { class: 'menu' }, el('h1', {}, 'Ostatni na placu boju'), k, btn('Jeszcze raz', pojedynekStart), btn('Menu', menu, 'btn')));
   graj(p.id);

@@ -1,13 +1,17 @@
 :root{--tlo:#0d0c0e;--panel:#151416;--zloto:#ffc21c;--krem:#fff3d6;--szary:#b9b4aa;--czerw:#dc143c;--ramka:#f4f1e6;color-scheme:dark}
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
-body{background:radial-gradient(ellipse at 15% 10%,#1b1710,transparent 55%),radial-gradient(ellipse at 90% 90%,#1d0d13,transparent 55%),var(--tlo);background-attachment:fixed;color:var(--krem);font:400 18px/1.25 "Bebas Neue","Arial Narrow",sans-serif;letter-spacing:.04em;overflow-x:hidden}
+html{background:var(--tlo)}
+body::before{content:"";position:fixed;inset:0;z-index:-2;background:radial-gradient(ellipse at 15% 10%,#1b1710,transparent 55%),radial-gradient(ellipse at 90% 90%,#1d0d13,transparent 55%),var(--tlo)}
+body{color:var(--krem);font:400 18px/1.25 "Bebas Neue","Arial Narrow",sans-serif;letter-spacing:.04em;overflow-x:hidden}
 button,input,a{font:inherit;letter-spacing:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none}
 button:disabled{cursor:default;opacity:.4}
 :focus-visible{outline:3px solid #fff;outline-offset:3px}
 h1,h2{font-family:Limelight,Georgia,serif;font-weight:400;color:var(--zloto);line-height:1.05;letter-spacing:.02em}
-.winyl{position:fixed;z-index:-1;width:min(46vw,440px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,var(--tlo) 0 4%,transparent 4.5%),conic-gradient(from 90deg,var(--et2) 50%,var(--et1) 0);opacity:.5;animation:krec 14s linear infinite}
+.winyl{position:fixed;z-index:-1;width:min(46vw,440px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,var(--tlo) 0 4%,transparent 4.5%),conic-gradient(from 90deg,var(--et2) 50%,var(--et1) 0);opacity:.5;animation:krec 14s linear infinite;will-change:transform}
+/* w grze winyle stoją, żeby nie obciążać karty graficznej */
+.w-grze .winyl{animation-play-state:paused}
 .winyl::after{content:"";position:absolute;inset:0;border-radius:50%;background:repeating-radial-gradient(circle,#0a0a0b 0 5px,#161517 6px 7px);-webkit-mask:radial-gradient(circle,transparent 27%,#000 27.5%);mask:radial-gradient(circle,transparent 27%,#000 27.5%)}
 .lewy{left:-120px;top:12%;--et1:#8a6a20;--et2:#4b3a14}
 .prawy{right:-130px;bottom:2%;--et1:#cfc9bd;--et2:#8d1029;animation-direction:reverse}
