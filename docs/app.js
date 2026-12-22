@@ -1,5 +1,6 @@
 'use strict';
-// PIOSENKI (data.js): { rok: [{id,t,a,u,c,l}] }
+// PIOSENKI (data.js): { rok: [{id,t,a,u,c,l,s,d}] }
+// s = sekunda startu (refren), d = numer utworu w Deezerze, gdy tamtejszy fragment jest lepszy; id nigdy nie zmieniamy, bo siedzi w zapisach graczy
 const LATA = Object.keys(PIOSENKI).map(Number).sort((a, b) => a - b);
 const PO_ID = {}; for (const r of LATA) for (const p of PIOSENKI[r]) PO_ID[p.id] = { ...p, rok: r };
 const KLUCZ = 'uratuj-kawalek-pl';
@@ -26,7 +27,7 @@ let infoT; function info(t) { const i = document.getElementById('info'); i.textC
 
 /* ---------- dźwięk ---------- */
 const audio = new Audio(); audio.preload = 'auto';
-let grana = null, wycisz = false, poFragmencie = null;
+let naStart = 0, grana = null, wycisz = false, poFragmencie = null;
 const IK = { play: 'M6 3l15 9-15 9z', pauza: 'M5 3h5v18H5zM14 3h5v18h-5z' };
 function ikona(b, gra) { const p = b?.querySelector('path'); if (p) p.setAttribute('d', gra ? IK.pauza : IK.play); }
 function odswiez() {
@@ -40,7 +41,7 @@ function odswiez() {
 // Utwory z Deezera mają adresy ważne kilkanaście minut, więc pobieramy je na bieżąco (JSONP).
 const swieze = {}; let nrJ = 0;
 function adres(id) {
-  const p = PO_ID[id]; if (p.u) return Promise.resolve(p.u);
+  const p = PO_ID[id]; if (p.u && !p.d) return Promise.resolve(p.u);
   const z = swieze[id]; if (z && Date.now() - z.kiedy < 6e5) return z.adres;
   const obietnica = new Promise((ok, zle) => {
     const n = '_dz' + nrJ++, s = document.createElement('script');
@@ -48,7 +49,7 @@ function adres(id) {
     const t = setTimeout(() => { koniec(); zle(new Error('brak odpowiedzi')); }, 8000);
     window[n] = d => { koniec(); d && d.preview ? ok(d.preview) : zle(new Error('brak fragmentu')); };
     s.onerror = () => { koniec(); zle(new Error('sieć')); };
-    s.src = `https://api.deezer.com/track/${String(id).slice(1)}?output=jsonp&callback=${n}`; document.head.append(s);
+    s.src = `https://api.deezer.com/track/${p.d || String(id).slice(1)}?output=jsonp&callback=${n}`; document.head.append(s);
   });
   swieze[id] = { kiedy: Date.now(), adres: obietnica }; obietnica.catch(() => delete swieze[id]);
   return obietnica;
@@ -87,20 +88,22 @@ async function graj(id, fragment = null) {
   const ja = ++proba; audio.pause(); poFragmencie = null; grana = id; odswiez();
   let u = wPamieci(id); if (!u) try { u = await adres(id); } catch { if (ja === proba) { poFragmencie = fragment; nieGra(); } return; }
   if (ja !== proba) return;
-  audio.src = u; poFragmencie = fragment;
+  audio.src = u; naStart = PO_ID[id].s || 0; audio.currentTime = naStart; poFragmencie = fragment;
   audio.play().catch(e => { if (e.name === 'NotAllowedError') info('Kliknij okładkę, żeby włączyć dźwięk'); });
   odswiez();
 }
 function stop() { proba++; poFragmencie = null; audio.pause(); grana = null; odswiez(); }
-function przelacz(id) { if (String(grana) === String(id)) { audio.paused ? audio.play().catch(() => {}) : audio.pause(); } else graj(id); }
+function przelacz(id) { if (String(grana) === String(id)) { if (audio.ended) graj(id); else audio.paused ? audio.play().catch(() => {}) : audio.pause(); } else graj(id); }
 ['play', 'pause', 'ended'].forEach(z => audio.addEventListener(z, odswiez));
 ['canplay', 'playing', 'error', 'pause'].forEach(z => audio.addEventListener(z, () => pobieraj()));
 audio.addEventListener('timeupdate', () => {
-  const max = poFragmencie ? FRAGMENT : audio.duration || 30;
-  const p = document.querySelector('.gra-teraz .pasek'); if (p) p.style.width = Math.min(100, audio.currentTime / max * 100) + '%';
-  if (poFragmencie && audio.currentTime >= FRAGMENT) { const f = poFragmencie; poFragmencie = null; f(); }
+  const max = poFragmencie ? FRAGMENT : (audio.duration || 30) - naStart, minelo = Math.max(0, audio.currentTime - naStart);
+  const p = document.querySelector('.gra-teraz .pasek'); if (p) p.style.width = Math.min(100, minelo / max * 100) + '%';
+  if (poFragmencie && minelo >= FRAGMENT) { const f = poFragmencie; poFragmencie = null; f(); }
 });
 audio.addEventListener('error', nieGra);
+// Safari potrafi zgubić pozycję ustawioną przed wczytaniem
+audio.addEventListener('loadedmetadata', () => { if (audio.currentTime < naStart - 0.5) audio.currentTime = naStart; });
 const suw = document.getElementById('glosnosc'), bw = document.getElementById('wycisz');
 function glos() { audio.volume = stan.glos / 100; audio.muted = wycisz; suw.value = stan.glos; bw.setAttribute('aria-pressed', wycisz); bw.textContent = wycisz ? 'Włącz dźwięk' : 'Wycisz'; }
 suw.addEventListener('input', () => { stan.glos = +suw.value; wycisz = false; glos(); zapisz(); });
