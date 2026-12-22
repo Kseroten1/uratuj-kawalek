@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Uratuj jeden kawałek – polska muzyka 1970–2026</title>
+<meta name="description" content="Dziesięć polskich piosenek na każdy rok od 1970 do 2026. Uratować możesz tylko jedną.">
+<meta name="theme-color" content="#0d0c0e">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='16' fill='%23111'/><path d='M8 16a8 8 0 0 1 16 0z' fill='%23fff'/><path d='M8 16a8 8 0 0 0 16 0z' fill='%23dc143c'/><circle cx='16' cy='16' r='2' fill='%23111'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Limelight&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="winyl lewy" aria-hidden="true"></div>
+<div class="winyl prawy" aria-hidden="true"></div>
+<div id="app"></div>
+<div id="dzwiek">
+  <button id="wycisz" type="button" aria-pressed="false">Wycisz</button>
+  <input id="glosnosc" type="range" min="0" max="100" aria-label="Głośność">
+</div>
+<div id="info" role="status" aria-live="polite"></div>
+<noscript>Ta gra potrzebuje JavaScriptu.</noscript>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
