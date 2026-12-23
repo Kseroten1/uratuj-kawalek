@@ -195,8 +195,8 @@ function runda(rok) {
   const lista = PIOSENKI[rok], i = LATA.indexOf(rok); let odsl = 0, wybrano = false;
   const siatka = el('div', { class: 'siatka' }), licz = el('span', { class: 'licz' });
   const karty = lista.map((p, nr) => {
-    const k = karta(p, { klik: () => { if (wybrano) return; if (nr >= odsl) { while (odsl < nr) pokaz(true); return pokaz(false); } if (gotowe || String(grana) === String(p.id)) przelacz(p.id); else graj(p.id, () => { if (ja === licznik) dalej(); }); }, ratuj: () => wybierz(p, k) });
-    k.classList.remove('jest'); k.querySelector('.okl').dataset.nr = nr + 1; k.querySelector('.okl').setAttribute('aria-label', `Odsłoń piosenkę ${nr + 1}`); k.querySelector('.ratuj').disabled = true; siatka.append(k); return k;
+    const k = karta(p, { klik: () => { if (wybrano) return; if (nr >= odsl) return dalej(); if (gotowe || String(grana) === String(p.id)) przelacz(p.id); else graj(p.id, () => { if (ja === licznik) dalej(); }); }, ratuj: () => wybierz(p, k) });
+    k.classList.remove('jest'); k.querySelector('.okl').dataset.nr = nr + 1; k.querySelector('.okl').setAttribute('aria-label', 'Odsłoń następną piosenkę'); k.querySelector('.ratuj').disabled = true; siatka.append(k); return k;
   });
   let gotowe = false;
   const szybki = btn('Tryb szybki', e => { e.stopPropagation(); stan.szybki = !stan.szybki; zapisz(); szybki.setAttribute('aria-checked', stan.szybki); if (stan.szybki && !gotowe) wszystkie(); }, 'pill', { role: 'switch', 'aria-checked': String(stan.szybki) });
