@@ -67,13 +67,14 @@ function zaplanuj(ids) { // lista w kolejności ważności; reszta trwających p
 }
 function pobieraj() {
   // najpierw piosenka, która ma grać teraz; dopiero potem następne
-  if (grana && !pamiec.has(grana) && !audio.paused && audio.readyState < 3) return;
+  if (grana && !pamiec.has(grana) && !audio.paused && audio.readyState < 3 && !powtorki) return;
   for (const id of plan) {
-    if (wToku.size >= NARAZ) return;
+    if (wToku.size >= NARAZ + (powtorki ? 1 : 0)) return;
     if (pamiec.has(id) || wToku.has(id)) continue;
     const k = new AbortController(), limit = setTimeout(() => { plan = plan.filter(x => x !== id); k.abort(); }, 20000); wToku.set(id, k);
     k.koniec = adres(id).then(u => fetch(u, { signal: k.signal })).then(o => { if (!o.ok) throw 0; return o.blob(); }).then(b => {
       pamiec.set(id, URL.createObjectURL(b));
+      if (id === grana && !padla && (czeka || !audio.paused && Date.now() - ruch > 500)) pusc(pamiec.get(id)); // pobrało się szybciej niż strumień
       for (const [stary, u] of pamiec) { if (pamiec.size <= LIMIT) break; if (stary !== grana && !plan.includes(stary)) { URL.revokeObjectURL(u); pamiec.delete(stary); } }
     }).catch(() => { if (!k.signal.aborted) plan = plan.filter(x => x !== id); }).finally(() => { clearTimeout(limit); if (wToku.get(id) === k) wToku.delete(id); pobieraj(); });
   }
@@ -84,38 +85,35 @@ function nieGra() {
   if (!grana) return;
   const f = poFragmencie; poFragmencie = null; czeka = false; padla = true; audio.pause(); odswiez();
   info(f ? 'Nie wczytało się, lecimy dalej: ' + PO_ID[grana].t : 'Nie wczytało się. Stuknij piosenkę, żeby spróbować jeszcze raz.');
-  if (f) setTimeout(f, 1200);
+  if (f) f();
 }
 // czeka = szukamy źródła, padla = trzeba wczytać od nowa, ruch = kiedy ostatnio coś drgnęło
 let proba = 0, czeka = false, padla = false, powtorki = 0, ruch = 0;
 const spij = ms => new Promise(ok => setTimeout(ok, ms));
+const LIMIT_CISZY = 3000, LIMIT_KLIKU = 8000; // ms bez dźwięku: przy odsłanianiu lecimy dalej, po stuknięciu czekamy dłużej
 async function graj(id, fragment = null) {
-  const ja = ++proba; audio.pause(); poFragmencie = null; grana = id; czeka = true; padla = false; powtorki = 0; odswiez();
-  const k = wToku.get(id); // już się pobiera: chwilę poczekaj, zamiast ciągnąć drugi raz
-  if (k && !pamiec.has(id)) { await Promise.race([k.koniec, spij(4000)]); if (ja !== proba) return; if (!pamiec.has(id)) { k.abort(); wToku.delete(id); } }
-  let u = wPamieci(id); if (!u) try { u = await adres(id); } catch { if (ja === proba) { poFragmencie = fragment; nieGra(); } return; }
-  if (ja !== proba) return;
-  poFragmencie = fragment; pusc(u);
+  const ja = ++proba; audio.pause(); poFragmencie = fragment; grana = id; czeka = true; padla = false; powtorki = 0; ruch = Date.now(); odswiez();
+  const k = wToku.get(id); // już się pobiera: chwilę poczekaj, potem puść strumień obok
+  if (k && !pamiec.has(id)) await Promise.race([k.koniec, spij(1000)]);
+  if (ja !== proba || !czeka) return;
+  let u = wPamieci(id); if (!u) try { u = await adres(id); } catch { if (ja === proba && czeka) nieGra(); return; }
+  if (ja === proba && czeka) pusc(u);
 }
 function pusc(u) {
-  czeka = false; ruch = Date.now(); audio.src = u; naStart = PO_ID[grana].s || 0; audio.currentTime = naStart;
+  czeka = false; audio.src = u; naStart = PO_ID[grana].s || 0; audio.currentTime = naStart;
   audio.play().catch(e => { if (e.name === 'NotAllowedError') info('Stuknij piosenkę, żeby włączyć dźwięk'); });
   odswiez();
 }
-// Zacięte wczytywanie: jedna próba od nowa, potem dalej. Bez tego gra stała w miejscu bez końca.
-async function ponow() {
-  if (powtorki++) return nieGra();
-  const ja = proba, id = grana; ruch = Date.now(); delete swieze[id];
-  for (const [, k] of wToku) k.abort(); wToku.clear();
-  let u = pamiec.get(id); if (!u) try { u = await adres(id); } catch { if (ja === proba) nieGra(); return; }
-  if (ja === proba) pusc(u);
-}
+// Strumień się przytkał: pobieramy cały fragment osobno, wygrywa to, co będzie pierwsze.
+function drugaDroga() { powtorki = 1; plan = [grana, ...plan.filter(x => x !== grana)]; pobieraj(); }
 setInterval(() => {
   const k = document.querySelector('.gra-teraz'), stoi = grana && !padla && (czeka || !audio.paused && !audio.ended);
   if (!stoi) ruch = Date.now();
-  k?.classList.toggle('laduje', !!stoi && (czeka || Date.now() - ruch > 700));
-  if (stoi && !czeka && Date.now() - ruch > 5000) ponow();
-}, 400);
+  const cisza = Date.now() - ruch; k?.classList.toggle('laduje', !!stoi && cisza > 400);
+  if (!stoi) return;
+  if (cisza > (poFragmencie ? LIMIT_CISZY : LIMIT_KLIKU)) nieGra();
+  else if (cisza > 1000 && !powtorki) drugaDroga();
+}, 200);
 function stop() { proba++; czeka = padla = false; poFragmencie = null; audio.pause(); grana = null; odswiez(); }
 function przelacz(id) { if (String(grana) === String(id)) { if (czeka) return; if (audio.ended || padla) graj(id); else audio.paused ? audio.play().catch(() => {}) : audio.pause(); } else graj(id); }
 ['play', 'pause', 'ended'].forEach(z => audio.addEventListener(z, odswiez));
@@ -125,9 +123,9 @@ audio.addEventListener('timeupdate', () => {
   if (audio.currentTime !== bylo) { bylo = audio.currentTime; if (audio.readyState > 2) ruch = Date.now(); }
   const max = poFragmencie ? FRAGMENT : (audio.duration || 30) - naStart, minelo = Math.max(0, audio.currentTime - naStart);
   const p = document.querySelector('.gra-teraz .pasek'); if (p) p.style.width = Math.min(100, minelo / max * 100) + '%';
-  if (poFragmencie && minelo >= FRAGMENT) { const f = poFragmencie; poFragmencie = null; f(); }
+  if (poFragmencie && !czeka && minelo >= FRAGMENT) { const f = poFragmencie; poFragmencie = null; f(); }
 });
-audio.addEventListener('error', () => { if (grana && !padla && !czeka) ponow(); });
+audio.addEventListener('error', () => { if (!grana || padla || czeka) return; if (powtorki) nieGra(); else { delete swieze[grana]; drugaDroga(); } });
 // Safari potrafi zgubić pozycję ustawioną przed wczytaniem
 audio.addEventListener('loadedmetadata', () => { if (audio.currentTime < naStart - 0.5) audio.currentTime = naStart; });
 const suw = document.getElementById('glosnosc'), bw = document.getElementById('wycisz');
@@ -175,12 +173,15 @@ function menu() {
     btn('Skocz do roku', wyborRoku),
     btn(`Twoje typy (${n}/${LATA.length})`, typy, 'btn', { disabled: !n }),
     el('div', { class: 'stopka' }, 'Fragmenty i okładki pochodzą z Apple Music i Deezera. Pomysł na grę: ', el('a', { href: 'https://saveonegame.com/music', target: '_blank', rel: 'noopener' }, 'saveonegame.com'), '.')));
+  zawczasu(pelne ? LATA[0] : stan.rok); // pierwsza piosenka ma ruszyć od razu
 }
 function nowa() {
   if (ileTypow() && !confirm('Zacząć od nowa? Twoje dotychczasowe typy znikną.')) return;
   stan.typy = {}; delete stan.turniej; stan.rok = LATA[0]; stan.zaczete = true; zapisz(); start(stan.rok);
 }
+const zawczasu = rok => { zaplanuj(PIOSENKI[rok].slice(0, 2).map(p => p.id)); okladkiWczesniej(PIOSENKI[rok]); };
 function start(rok) {
+  zawczasu(rok);
   if (stan.instrukcja) return runda(rok);
   ekran(el('main', { class: 'menu' }, el('section', { class: 'pomoc' }, el('h2', {}, 'Jak grać?'),
     el('p', {}, 'Kawałki odsłaniają się po kolei. „Dalej” przeskakuje do następnego, „Pokaż wszystkie” odsłania całą dziesiątkę.'),
